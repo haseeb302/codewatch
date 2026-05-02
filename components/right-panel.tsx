@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useState, useEffect, useRef } from "react"
 import { FileCode2, BookOpen, ChevronRight, Hash, Layers, X, ShieldCheck, AlertTriangle, AlertCircle, Lightbulb, CheckCircle2, Loader2, MapPin } from "lucide-react"
 import { cn } from "@/lib/utils"
 import type { GraphNode, QueryResult, ConnectedRepo } from "@/lib/types"
@@ -17,6 +17,7 @@ interface RightPanelProps {
 
 export function RightPanel({ result, selectedNode, onClearNode, connectedRepo }: RightPanelProps) {
   const [activeTab, setActiveTab] = useState<Tab>("explanation")
+  const reviewCache = useRef<Map<string, ReviewResult>>(new Map())
 
   // Auto-switch to file tab when a node is selected
   useEffect(() => {
@@ -60,7 +61,7 @@ export function RightPanel({ result, selectedNode, onClearNode, connectedRepo }:
         ) : activeTab === "file" ? (
           <FileDetailsTab node={selectedNode} result={result} onClearNode={onClearNode} />
         ) : (
-          <ReviewTab node={selectedNode} connectedRepo={connectedRepo} />
+          <ReviewTab node={selectedNode} connectedRepo={connectedRepo} reviewCache={reviewCache} />
         )}
       </div>
     </aside>
@@ -307,11 +308,35 @@ function ScoreRing({ score }: { score: number }) {
   )
 }
 
-function ReviewTab({ node, connectedRepo }: { node: GraphNode | null; connectedRepo: ConnectedRepo | null }) {
+function ReviewTab({
+  node,
+  connectedRepo,
+  reviewCache,
+}: {
+  node: GraphNode | null
+  connectedRepo: ConnectedRepo | null
+  reviewCache: React.RefObject<Map<string, ReviewResult>>
+}) {
   const [review, setReview] = useState<ReviewResult | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [reviewedNodeId, setReviewedNodeId] = useState<string | null>(null)
+
+  // Restore from cache whenever the selected node changes
+  useEffect(() => {
+    if (!node) {
+      setReview(null)
+      setError(null)
+      return
+    }
+    const cached = reviewCache.current?.get(node.id)
+    if (cached) {
+      setReview(cached)
+      setError(null)
+    } else {
+      setReview(null)
+      setError(null)
+    }
+  }, [node?.id])
 
   const runReview = async () => {
     if (!node) return
@@ -332,17 +357,15 @@ function ReviewTab({ node, connectedRepo }: { node: GraphNode | null; connectedR
       })
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || "Review failed")
+      // Persist to cache
+      reviewCache.current?.set(node.id, data)
       setReview(data)
-      setReviewedNodeId(node.id)
     } catch (err) {
       setError(err instanceof Error ? err.message : "Review failed")
     } finally {
       setLoading(false)
     }
   }
-
-  // Clear review when a different node is selected
-  const isStale = reviewedNodeId !== null && node?.id !== reviewedNodeId
 
   if (!node) {
     return (
@@ -376,17 +399,12 @@ function ReviewTab({ node, connectedRepo }: { node: GraphNode | null; connectedR
           {loading ? (
             <><Loader2 className="w-3 h-3 animate-spin" /> Reviewing...</>
           ) : (
-            <><ShieldCheck className="w-3 h-3" /> {review && !isStale ? "Re-review" : "Review"}</>
+            <><ShieldCheck className="w-3 h-3" /> {review ? "Re-review" : "Review"}</>
           )}
         </button>
       </div>
 
-      {isStale && !loading && (
-        <div className="flex items-center gap-2 px-3 py-2 rounded-md bg-muted/50 border border-border text-xs text-muted-foreground">
-          <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-          Review is for a different file. Click Review to analyze this one.
-        </div>
-      )}
+
 
       {error && (
         <div className="flex items-start gap-2 px-3 py-2.5 rounded-md bg-destructive/10 border border-destructive/20 text-xs text-red-400">
@@ -404,7 +422,7 @@ function ReviewTab({ node, connectedRepo }: { node: GraphNode | null; connectedR
         </div>
       )}
 
-      {review && !isStale && (
+      {review && (
         <>
           {/* Score + summary */}
           <div className="flex items-center gap-4 p-3 rounded-lg bg-secondary/50 border border-border">
