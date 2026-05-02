@@ -1,7 +1,7 @@
 "use client"
 
 import { useState } from "react"
-import { Github, ChevronDown, Eye, GitBranch, CheckCircle2 } from "lucide-react"
+import { Github, ChevronDown, Eye, CheckCircle2 } from "lucide-react"
 import { cn } from "@/lib/utils"
 
 interface NavbarProps {
@@ -25,12 +25,7 @@ export function Navbar({ connectedRepo, onConnectRepo }: NavbarProps) {
           </span>
         </div>
 
-        <div className="w-px h-4 bg-border" />
 
-        <div className="flex items-center gap-1.5">
-          <GitBranch className="w-3.5 h-3.5 text-muted-foreground" />
-          <span className="text-xs text-muted-foreground font-mono">main</span>
-        </div>
       </div>
 
       {/* Right: GitHub connect */}
