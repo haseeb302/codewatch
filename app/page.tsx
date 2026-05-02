@@ -2,7 +2,7 @@
 
 import { useState, useRef } from "react"
 import { useRouter } from "next/navigation"
-import { Github, ArrowRight, Loader2, AlertCircle } from "lucide-react"
+import { Github, ArrowRight, Loader2, AlertCircle, ShieldCheck, GitBranch, FileCode2, CheckCircle2, Layers } from "lucide-react"
 import { cn } from "@/lib/utils"
 
 function parseGitHubUrl(input: string): { owner: string; name: string } | null {
@@ -93,7 +93,100 @@ export default function LandingPage() {
       </header>
 
       {/* Hero */}
-      <div className="flex-1 flex flex-col items-center justify-center px-6 pb-24">
+      <div className="flex-1 flex flex-col items-center justify-center px-6 pb-24 relative overflow-hidden">
+
+        {/* Left floating cards — 2 cards */}
+        <div className="hidden xl:flex flex-col gap-4 absolute left-8 top-1/2 -translate-y-1/2 w-56">
+          {/* Card 1: File graph node */}
+          <div className="rounded-xl border border-border bg-card/80 backdrop-blur-sm p-3.5 shadow-lg shadow-black/20 rotate-[-2deg] hover:rotate-0 transition-transform duration-300">
+            <div className="flex items-center gap-2 mb-2.5">
+              <div className="w-6 h-6 rounded-md bg-primary/15 border border-primary/25 flex items-center justify-center shrink-0">
+                <FileCode2 className="w-3 h-3 text-primary" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-[11px] font-mono text-foreground truncate">authService.ts</p>
+                <p className="text-[10px] text-muted-foreground">service</p>
+              </div>
+              <div className="ml-auto w-2 h-2 rounded-full bg-primary shrink-0" />
+            </div>
+            <p className="text-[10px] text-muted-foreground leading-relaxed">
+              Validates JWT tokens, manages session state, and exposes <span className="text-foreground font-mono">signIn()</span> and <span className="text-foreground font-mono">signOut()</span> endpoints.
+            </p>
+          </div>
+
+          {/* Card 2: Step explanation */}
+          <div className="rounded-xl border border-border bg-card/80 backdrop-blur-sm p-3.5 shadow-lg shadow-black/20 rotate-[1.5deg] hover:rotate-0 transition-transform duration-300">
+            <div className="flex items-center gap-2 mb-2.5">
+              <div className="w-5 h-5 rounded-full bg-primary/20 border border-primary/30 flex items-center justify-center shrink-0 text-[10px] font-bold text-primary">2</div>
+              <p className="text-[11px] font-medium text-foreground">Token is validated</p>
+            </div>
+            <p className="text-[10px] text-muted-foreground leading-relaxed">
+              <span className="font-mono text-foreground">verifyJWT()</span> decodes the Bearer token, checks expiry, and attaches the user payload to <span className="font-mono text-foreground">req.user</span>.
+            </p>
+            <div className="flex items-center gap-1 mt-2 pt-2 border-t border-border/50">
+              <GitBranch className="w-3 h-3 text-muted-foreground/50" />
+              <span className="text-[10px] font-mono text-muted-foreground/60">middleware/auth.ts</span>
+            </div>
+          </div>
+        </div>
+
+        {/* Right floating cards — 3 cards */}
+        <div className="hidden xl:flex flex-col gap-4 absolute right-8 top-1/2 -translate-y-1/2 w-56">
+          {/* Card 3: Code review score */}
+          <div className="rounded-xl border border-border bg-card/80 backdrop-blur-sm p-3.5 shadow-lg shadow-black/20 rotate-[2deg] hover:rotate-0 transition-transform duration-300">
+            <div className="flex items-center justify-between mb-2.5">
+              <div className="flex items-center gap-1.5">
+                <ShieldCheck className="w-3.5 h-3.5 text-primary" />
+                <span className="text-[11px] font-medium text-foreground">Code Review</span>
+              </div>
+              <div className="flex items-center gap-1">
+                <div className="w-5 h-5 rounded-full border-2 border-primary flex items-center justify-center">
+                  <span className="text-[8px] font-bold text-primary">87</span>
+                </div>
+              </div>
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <div className="flex items-start gap-1.5">
+                <div className="w-1.5 h-1.5 rounded-full bg-yellow-500/80 mt-1 shrink-0" />
+                <p className="text-[10px] text-muted-foreground leading-relaxed">Missing error boundary around async <span className="font-mono text-foreground">fetchUser()</span> call on line 42.</p>
+              </div>
+              <div className="flex items-start gap-1.5">
+                <CheckCircle2 className="w-3 h-3 text-green-500 shrink-0 mt-0.5" />
+                <p className="text-[10px] text-muted-foreground leading-relaxed">Clean separation of auth logic from UI concerns.</p>
+              </div>
+            </div>
+          </div>
+
+          {/* Card 4: Feature graph overview */}
+          <div className="rounded-xl border border-border bg-card/80 backdrop-blur-sm p-3.5 shadow-lg shadow-black/20 rotate-[-1.5deg] hover:rotate-0 transition-transform duration-300">
+            <div className="flex items-center gap-2 mb-3">
+              <Layers className="w-3.5 h-3.5 text-muted-foreground" />
+              <span className="text-[11px] font-medium text-foreground">Feature Flow</span>
+              <span className="ml-auto text-[10px] text-muted-foreground">6 files</span>
+            </div>
+            <div className="flex flex-col gap-1.5">
+              {["LoginForm.tsx", "useAuth.ts", "authService.ts", "middleware/auth.ts"].map((file, i) => (
+                <div key={file} className="flex items-center gap-2">
+                  <div className={cn(
+                    "w-1.5 h-1.5 rounded-full shrink-0",
+                    i < 2 ? "bg-primary" : "bg-muted-foreground/40"
+                  )} />
+                  <span className="text-[10px] font-mono text-muted-foreground truncate">{file}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Card 5: AI suggestion chip */}
+          <div className="rounded-xl border border-primary/20 bg-primary/5 backdrop-blur-sm p-3.5 shadow-lg shadow-black/20 rotate-[1deg] hover:rotate-0 transition-transform duration-300">
+            <p className="text-[10px] text-muted-foreground mb-2">Suggested query</p>
+            <p className="text-[11px] text-foreground font-medium leading-relaxed">&ldquo;How does the payment checkout flow work?&rdquo;</p>
+            <div className="flex items-center gap-1.5 mt-2.5">
+              <div className="w-1.5 h-1.5 rounded-full bg-primary animate-pulse" />
+              <span className="text-[10px] text-primary">AI-generated for this repo</span>
+            </div>
+          </div>
+        </div>
 
         {/* Badge */}
         <div className="flex items-center gap-1.5 px-3 py-1 rounded-full border border-primary/20 bg-primary/5 mb-8">
