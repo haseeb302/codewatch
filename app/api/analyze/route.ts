@@ -106,9 +106,10 @@ export async function POST(req: Request) {
     const tools = await mcpClient.tools()
 
     const { experimental_output } = await generateText({
-      model: openai("gpt-4o"),
+      model: openai("gpt-4o-mini"),
       tools,
       experimental_output: Output.object({ schema: queryResultSchema }),
+      maxOutputTokens: 4000,
       system: SYSTEM_PROMPT,
       messages: [
         {
@@ -117,10 +118,10 @@ export async function POST(req: Request) {
 
 User query: "${query}"
 
-Explore the repository using the available GitHub tools to answer this question. Read the actual file contents, trace the imports, and build the feature flow graph as described in your instructions.`,
+Explore the repository using the available GitHub tools to answer this question. Read the actual file contents, trace the imports, and build the feature flow graph as described in your instructions. Limit yourself to the 6 most relevant files only.`,
         },
       ],
-      stopWhen: stepCountIs(15),
+      stopWhen: stepCountIs(10),
     })
 
     if (!experimental_output) {
