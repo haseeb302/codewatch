@@ -15,6 +15,7 @@ function parseGitHubUrl(input: string): { owner: string; name: string } | null {
 }
 
 const EXAMPLE_REPOS = [
+  "haseeb302/auditmypage",
   "vercel/next.js",
   "supabase/supabase",
   "facebook/react",
