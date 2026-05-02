@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useCallback } from "react"
+import { useState, useCallback, useRef } from "react"
 import { Navbar } from "@/components/navbar"
 import { LeftSidebar } from "@/components/left-sidebar"
 import { GraphCanvas } from "@/components/graph-canvas"
@@ -16,6 +16,8 @@ export default function WatchCodeApp() {
   const [isLoading, setIsLoading] = useState(false)
   const [activeQuery, setActiveQuery] = useState<string | null>(null)
   const [analyzeError, setAnalyzeError] = useState<string | null>(null)
+  const [recentQueries, setRecentQueries] = useState<Array<{ id: string; text: string; time: string }>>([])
+  const recentQueryCounter = useRef(0)
 
   const handleQuery = useCallback(async (query: string) => {
     if (!connectedRepo) {
@@ -28,6 +30,13 @@ export default function WatchCodeApp() {
     setActiveQuery(query)
     setResult(null)
     setAnalyzeError(null)
+
+    // Add to recents (deduplicate, keep max 10, newest first)
+    const newEntry = { id: String(++recentQueryCounter.current), text: query, time: "just now" }
+    setRecentQueries((prev) => {
+      const deduped = prev.filter((q) => q.text !== query)
+      return [newEntry, ...deduped].slice(0, 10)
+    })
 
     try {
       const res = await fetch("/api/analyze", {
@@ -63,6 +72,7 @@ export default function WatchCodeApp() {
     setSelectedNode(null)
     setActiveQuery(null)
     setAnalyzeError(null)
+    setRecentQueries([])
   }, [])
 
   return (
@@ -77,6 +87,8 @@ export default function WatchCodeApp() {
           onQuery={handleQuery}
           isLoading={isLoading}
           activeQuery={activeQuery}
+          connectedRepo={connectedRepo}
+          recentQueries={recentQueries}
         />
 
         {!connectedRepo && !isLoading && !result ? (

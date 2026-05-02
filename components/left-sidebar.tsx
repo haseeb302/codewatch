@@ -1,31 +1,66 @@
 "use client"
 
-import { useState } from "react"
+import { useState, useEffect } from "react"
 import { Send, Clock, Sparkles, ChevronRight, Loader2 } from "lucide-react"
 import { cn } from "@/lib/utils"
+import type { ConnectedRepo } from "@/lib/types"
 
-const SUGGESTED_QUERIES = [
-  "How does authentication work?",
-  "How is payment processed?",
-  "How does the API rate limiting work?",
-  "How are notifications sent?",
-]
-
-const RECENT_QUERIES = [
-  { id: 1, text: "How does login work?", time: "2m ago" },
-  { id: 2, text: "How is JWT verified?", time: "14m ago" },
-  { id: 3, text: "How does the cache invalidate?", time: "1h ago" },
-  { id: 4, text: "How are emails sent?", time: "3h ago" },
-]
+interface RecentQuery {
+  id: string
+  text: string
+  time: string
+}
 
 interface LeftSidebarProps {
   onQuery: (query: string) => void
   isLoading: boolean
   activeQuery: string | null
+  connectedRepo: ConnectedRepo | null
+  recentQueries: RecentQuery[]
 }
 
-export function LeftSidebar({ onQuery, isLoading, activeQuery }: LeftSidebarProps) {
+export function LeftSidebar({ onQuery, isLoading, activeQuery, connectedRepo, recentQueries }: LeftSidebarProps) {
   const [inputValue, setInputValue] = useState("")
+  const [suggestions, setSuggestions] = useState<string[]>([])
+  const [loadingSuggestions, setLoadingSuggestions] = useState(false)
+
+  // Fetch AI suggestions whenever the connected repo changes
+  useEffect(() => {
+    if (!connectedRepo) {
+      setSuggestions([])
+      return
+    }
+
+    let cancelled = false
+    setLoadingSuggestions(true)
+    setSuggestions([])
+
+    fetch("/api/suggestions", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        owner: connectedRepo.owner,
+        name: connectedRepo.name,
+        branch: connectedRepo.branch,
+      }),
+    })
+      .then((res) => res.json())
+      .then((data) => {
+        if (!cancelled && Array.isArray(data.suggestions)) {
+          setSuggestions(data.suggestions)
+        }
+      })
+      .catch(() => {
+        // Silently fail — suggestions are non-critical
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingSuggestions(false)
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [connectedRepo?.owner, connectedRepo?.name])
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
@@ -97,18 +132,38 @@ export function LeftSidebar({ onQuery, isLoading, activeQuery }: LeftSidebarProp
         <div className="flex items-center gap-1.5 mb-2">
           <Sparkles className="w-3 h-3 text-primary" />
           <span className="text-xs font-medium text-muted-foreground">Suggestions</span>
+          {loadingSuggestions && (
+            <Loader2 className="w-3 h-3 text-muted-foreground/50 animate-spin ml-auto" />
+          )}
         </div>
         <div className="flex flex-col gap-1">
-          {SUGGESTED_QUERIES.map((q) => (
-            <button
-              key={q}
-              onClick={() => handleSuggestion(q)}
-              disabled={isLoading}
-              className="w-full text-left px-3 py-2 rounded-md bg-secondary/50 border border-border/50 text-xs text-muted-foreground hover:text-foreground hover:bg-secondary hover:border-border transition-all duration-150 leading-relaxed"
-            >
-              {q}
-            </button>
-          ))}
+          {loadingSuggestions ? (
+            // Skeleton placeholders
+            [1, 2, 3].map((i) => (
+              <div
+                key={i}
+                className="w-full h-8 rounded-md bg-secondary/40 border border-border/30 animate-pulse"
+                style={{ opacity: 1 - i * 0.15 }}
+              />
+            ))
+          ) : suggestions.length > 0 ? (
+            suggestions.map((q) => (
+              <button
+                key={q}
+                onClick={() => handleSuggestion(q)}
+                disabled={isLoading}
+                className="w-full text-left px-3 py-2 rounded-md bg-secondary/50 border border-border/50 text-xs text-muted-foreground hover:text-foreground hover:bg-secondary hover:border-border transition-all duration-150 leading-relaxed"
+              >
+                {q}
+              </button>
+            ))
+          ) : (
+            <p className="text-xs text-muted-foreground/50 px-1 leading-relaxed">
+              {connectedRepo
+                ? "Could not load suggestions."
+                : "Connect a repo to see suggestions."}
+            </p>
+          )}
         </div>
       </div>
 
@@ -122,25 +177,31 @@ export function LeftSidebar({ onQuery, isLoading, activeQuery }: LeftSidebarProp
           <span className="text-xs font-medium text-muted-foreground">Recent</span>
         </div>
         <div className="flex flex-col gap-0.5">
-          {RECENT_QUERIES.map((q) => (
-            <button
-              key={q.id}
-              onClick={() => handleSuggestion(q.text)}
-              disabled={isLoading}
-              className={cn(
-                "group w-full flex items-center justify-between px-3 py-2 rounded-md text-xs transition-all duration-150",
-                activeQuery === q.text
-                  ? "bg-primary/10 text-foreground border border-primary/20"
-                  : "text-muted-foreground hover:text-foreground hover:bg-secondary"
-              )}
-            >
-              <span className="truncate text-left leading-relaxed">{q.text}</span>
-              <div className="flex items-center gap-1.5 shrink-0 ml-2">
-                <span className="text-[10px] text-muted-foreground/60">{q.time}</span>
-                <ChevronRight className="w-3 h-3 opacity-0 group-hover:opacity-100 transition-opacity" />
-              </div>
-            </button>
-          ))}
+          {recentQueries.length === 0 ? (
+            <p className="text-xs text-muted-foreground/50 px-1 leading-relaxed">
+              Your queries will appear here.
+            </p>
+          ) : (
+            recentQueries.map((q) => (
+              <button
+                key={q.id}
+                onClick={() => handleSuggestion(q.text)}
+                disabled={isLoading}
+                className={cn(
+                  "group w-full flex items-center justify-between px-3 py-2 rounded-md text-xs transition-all duration-150",
+                  activeQuery === q.text
+                    ? "bg-primary/10 text-foreground border border-primary/20"
+                    : "text-muted-foreground hover:text-foreground hover:bg-secondary"
+                )}
+              >
+                <span className="truncate text-left leading-relaxed">{q.text}</span>
+                <div className="flex items-center gap-1.5 shrink-0 ml-2">
+                  <span className="text-[10px] text-muted-foreground/60">{q.time}</span>
+                  <ChevronRight className="w-3 h-3 opacity-0 group-hover:opacity-100 transition-opacity" />
+                </div>
+              </button>
+            ))
+          )}
         </div>
       </div>
 
