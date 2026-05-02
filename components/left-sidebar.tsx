@@ -1,7 +1,7 @@
 "use client"
 
 import { useState, useEffect } from "react"
-import { Send, Clock, Sparkles, ChevronRight, Loader2 } from "lucide-react"
+import { Send, Clock, Sparkles, ChevronRight, Loader2, Zap } from "lucide-react"
 import { cn } from "@/lib/utils"
 import type { ConnectedRepo } from "@/lib/types"
 
@@ -9,6 +9,7 @@ interface RecentQuery {
   id: string
   text: string
   time: string
+  cached?: boolean
 }
 
 interface LeftSidebarProps {
@@ -196,6 +197,11 @@ export function LeftSidebar({ onQuery, isLoading, activeQuery, connectedRepo, re
               >
                 <span className="truncate text-left leading-relaxed">{q.text}</span>
                 <div className="flex items-center gap-1.5 shrink-0 ml-2">
+                  {q.cached && (
+                    <span title="Cached — loads instantly" className="flex items-center gap-0.5 text-[10px] text-primary/70">
+                      <Zap className="w-2.5 h-2.5" />
+                    </span>
+                  )}
                   <span className="text-[10px] text-muted-foreground/60">{q.time}</span>
                   <ChevronRight className="w-3 h-3 opacity-0 group-hover:opacity-100 transition-opacity" />
                 </div>

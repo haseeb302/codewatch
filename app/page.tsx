@@ -16,12 +16,23 @@ export default function WatchCodeApp() {
   const [isLoading, setIsLoading] = useState(false)
   const [activeQuery, setActiveQuery] = useState<string | null>(null)
   const [analyzeError, setAnalyzeError] = useState<string | null>(null)
-  const [recentQueries, setRecentQueries] = useState<Array<{ id: string; text: string; time: string }>>([])
+  const [recentQueries, setRecentQueries] = useState<Array<{ id: string; text: string; time: string; cached?: boolean }>>([])
   const recentQueryCounter = useRef(0)
+  const resultCache = useRef<Map<string, QueryResult>>(new Map())
 
   const handleQuery = useCallback(async (query: string) => {
     if (!connectedRepo) {
       setShowRepoModal(true)
+      return
+    }
+
+    // Serve from cache instantly if available
+    const cached = resultCache.current.get(query)
+    if (cached) {
+      setSelectedNode(null)
+      setActiveQuery(query)
+      setResult(cached)
+      setAnalyzeError(null)
       return
     }
 
@@ -32,7 +43,7 @@ export default function WatchCodeApp() {
     setAnalyzeError(null)
 
     // Add to recents (deduplicate, keep max 10, newest first)
-    const newEntry = { id: String(++recentQueryCounter.current), text: query, time: "just now" }
+    const newEntry = { id: String(++recentQueryCounter.current), text: query, time: "just now", cached: false }
     setRecentQueries((prev) => {
       const deduped = prev.filter((q) => q.text !== query)
       return [newEntry, ...deduped].slice(0, 10)
@@ -56,6 +67,11 @@ export default function WatchCodeApp() {
         throw new Error(data.error || "Analysis failed")
       }
 
+      // Store result in cache and mark recent entry as cached
+      resultCache.current.set(query, data)
+      setRecentQueries((prev) =>
+        prev.map((q) => (q.text === query ? { ...q, cached: true } : q))
+      )
       setResult(data)
     } catch (err) {
       setAnalyzeError(err instanceof Error ? err.message : "Analysis failed")
@@ -73,6 +89,7 @@ export default function WatchCodeApp() {
     setActiveQuery(null)
     setAnalyzeError(null)
     setRecentQueries([])
+    resultCache.current.clear()
   }, [])
 
   return (
