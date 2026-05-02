@@ -1,5 +1,6 @@
 import { createMCPClient } from "@ai-sdk/mcp"
 import { generateText, Output, stepCountIs } from "ai"
+import { createOpenAI } from "@ai-sdk/openai"
 import { queryResultSchema } from "@/lib/query-result-schema"
 
 const SYSTEM_PROMPT = `You are WatchCode, an expert codebase analysis assistant. Your job is to take a user's natural language question about a feature and map out exactly how that feature works by exploring the real files in a GitHub repository.
@@ -82,6 +83,13 @@ export async function POST(req: Request) {
     return Response.json({ error: "GITHUB_TOKEN is not configured" }, { status: 500 })
   }
 
+  const openaiKey = process.env.OPENAI_API_KEY
+  if (!openaiKey) {
+    return Response.json({ error: "OPENAI_API_KEY is not configured" }, { status: 500 })
+  }
+
+  const openai = createOpenAI({ apiKey: openaiKey })
+
   let mcpClient: Awaited<ReturnType<typeof createMCPClient>> | null = null
 
   try {
@@ -98,7 +106,7 @@ export async function POST(req: Request) {
     const tools = await mcpClient.tools()
 
     const { experimental_output } = await generateText({
-      model: "openai/gpt-4o",
+      model: openai("gpt-4o"),
       tools,
       experimental_output: Output.object({ schema: queryResultSchema }),
       system: SYSTEM_PROMPT,
