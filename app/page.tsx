@@ -197,9 +197,8 @@ export default function LandingPage() {
 
         {/* Headline */}
         <h1 className="text-5xl sm:text-6xl font-bold text-foreground text-center text-balance leading-tight tracking-tight max-w-2xl mb-5">
-          Understand any<br />
-          <span className="text-primary">codebase feature</span><br />
-          instantly
+          Understand any codebase<br />
+          <span className="text-primary">like you wrote it.</span>
         </h1>
 
         {/* Subheadline */}
