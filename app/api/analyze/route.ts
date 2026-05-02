@@ -32,56 +32,58 @@ async function githubFetch(url: string, token?: string) {
   return res.json()
 }
 
-const SYSTEM_PROMPT = `You are WatchCode, an expert codebase analyst. You are given real file contents from a GitHub repository and a user query. Your job is to produce a structured JSON analysis of how the queried feature works across these files.
+const SYSTEM_PROMPT = `You are WatchCode, a senior staff-level codebase analyst. You are given the real file contents from a GitHub repository and a user query. Produce a deeply detailed, consistent JSON analysis of exactly how this feature works across the provided files.
 
 Return ONLY a valid JSON object — no markdown fences, no explanation, nothing before or after the JSON.
 
 The JSON must match this exact structure:
 {
-  "query": "<the original user query>",
+  "query": "<the original user query verbatim>",
   "nodes": [
     {
-      "id": "<unique-kebab-id>",
-      "label": "<filename only, e.g. authService.ts>",
+      "id": "<unique-kebab-id derived from filename>",
+      "label": "<filename only, e.g. authService.ts — never a full path>",
       "type": "<entry | component | service | util | model | middleware>",
       "x": <number>,
       "y": <number>,
-      "highlighted": <true if on the main critical path, false otherwise>,
-      "description": "<1-2 sentences: what this file does>",
-      "role": "<1 sentence: its specific role in this feature>",
-      "snippet": "<8-15 lines of the most relevant real code as a string with \\n newlines>"
+      "highlighted": <true only if this file is on the critical execution path, false otherwise>,
+      "description": "<2-3 sentences. Explain: (1) what this file is, (2) its primary responsibility in the codebase, (3) any notable patterns or dependencies it uses. Be specific — reference actual class names, function names, or patterns you see in the code.>",
+      "role": "<2 sentences. Explain specifically: (1) the precise role this file plays in THIS feature (not in general), and (2) what would break in the feature if this file were removed. Reference actual function names or exports.>",
+      "snippet": "<12-20 lines of the most relevant real code from this file as a string with \\n newlines. Choose the section that best illustrates how this file participates in the feature — prefer the core logic, not imports or boilerplate.>"
     }
   ],
   "edges": [
     {
       "from": "<source node id>",
       "to": "<target node id>",
-      "highlighted": <boolean>,
-      "label": "<calls | imports | renders | POST /path | uses>"
+      "highlighted": <boolean — true if this edge is on the critical execution path>,
+      "label": "<be specific: e.g. 'calls signIn()', 'imports useAuth', 'POST /api/auth/login', 'renders <Form>', 'reads User model'>"
     }
   ],
   "explanation": [
     {
       "step": <number starting at 1>,
-      "title": "<short action title>",
-      "file": "<filename>",
-      "description": "<2-3 sentences explaining what happens at this step>"
+      "title": "<short imperative action title, e.g. 'Request enters middleware', 'Token is validated'>",
+      "file": "<filename only>",
+      "description": "<3-4 sentences. This must be detailed: (1) describe what triggers this step, (2) what specific code runs (name actual functions, methods, or hooks), (3) what data is transformed or checked, (4) what the output is or what the next step receives. Avoid vague language like 'handles the request' — be precise.>"
     }
   ]
 }
 
 Layout rules for x/y coordinates:
-- Entry points: x=160, y=80
-- Each layer shifts right by ~220px
-- Secondary nodes shift down ~180px from their primary counterpart
-- Keep all nodes within a 900x500 bounding box
+- Entry points / UI triggers: x=120, y=80
+- Each downstream layer shifts right by ~200-240px
+- Secondary nodes (parallel paths) shift down ~160-200px from their primary counterpart
+- Keep all nodes within a 960x520 bounding box
 
-Rules:
-- Include 4-8 nodes total (only the most relevant files)
-- Snippets must use real code from the provided file contents
-- All node ids must be unique kebab-case strings
-- Every edge "from" and "to" must reference a valid node id
-- explanation steps must follow the logical execution order`
+Strict rules:
+- Include 4-8 nodes total — only the files that directly participate in this feature
+- Snippets MUST be real code copied verbatim from the provided file contents — never invent code
+- All node ids must be unique kebab-case strings, derived from the filename
+- Every edge "from" and "to" must reference a valid node id — no dangling edges
+- explanation steps must follow the precise logical execution order of the feature (request → response or action → result)
+- The number of explanation steps should equal the number of highlighted nodes, plus 1-2 for any critical supporting files
+- description and role fields must ALWAYS reference specific identifiers from the real code — never write generic descriptions`
 
 export async function POST(req: Request) {
   const { owner, name, branch, query } = await req.json()
@@ -155,8 +157,8 @@ export async function POST(req: Request) {
           token
         )
         const content = Buffer.from(data.content, "base64").toString("utf-8")
-        // Trim to first 200 lines to keep tokens manageable
-        const trimmed = content.split("\n").slice(0, 200).join("\n")
+        // Trim to first 300 lines to give the model enough context
+        const trimmed = content.split("\n").slice(0, 300).join("\n")
         return { path: f.path, content: trimmed }
       })
     )
@@ -177,7 +179,7 @@ export async function POST(req: Request) {
     const { experimental_output } = await generateText({
       model: openai("gpt-4o-mini"),
       experimental_output: Output.object({ schema: queryResultSchema }),
-      maxOutputTokens: 4000,
+      maxOutputTokens: 6000,
       system: SYSTEM_PROMPT,
       messages: [
         {

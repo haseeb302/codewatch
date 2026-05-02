@@ -352,13 +352,18 @@ function ReviewTab({
       const repoContext = connectedRepo ? `${connectedRepo.fullName} — ${connectedRepo.description || ""}` : undefined
 
       let body: Record<string, unknown>
+      const repoInfo = connectedRepo
+        ? { owner: connectedRepo.owner, repo: connectedRepo.name, branch: connectedRepo.branch }
+        : {}
+
       if (mode === "feature" && result) {
         body = {
           files: result.nodes.map((n) => ({ label: n.label, role: n.role, snippet: n.snippet })),
           repoContext,
+          ...repoInfo,
         }
       } else if (mode === "file" && node) {
-        body = { filePath: node.label, snippet: node.snippet, fileRole: node.role, repoContext }
+        body = { filePath: node.label, snippet: node.snippet, fileRole: node.role, repoContext, ...repoInfo }
       } else {
         return
       }
