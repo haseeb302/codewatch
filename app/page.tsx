@@ -1,186 +1,196 @@
 "use client"
 
-import { useState, useCallback, useRef } from "react"
-import { Navbar } from "@/components/navbar"
-import { LeftSidebar } from "@/components/left-sidebar"
-import { GraphCanvas } from "@/components/graph-canvas"
-import { RightPanel } from "@/components/right-panel"
-import { ConnectRepoModal } from "@/components/connect-repo-modal"
-import type { QueryResult, GraphNode, ConnectedRepo } from "@/lib/types"
+import { useState, useRef } from "react"
+import { useRouter } from "next/navigation"
+import { Github, ArrowRight, Loader2, AlertCircle } from "lucide-react"
+import { cn } from "@/lib/utils"
 
-export default function WatchCodeApp() {
-  const [connectedRepo, setConnectedRepo] = useState<ConnectedRepo | null>(null)
-  const [showRepoModal, setShowRepoModal] = useState(false)
-  const [result, setResult] = useState<QueryResult | null>(null)
-  const [selectedNode, setSelectedNode] = useState<GraphNode | null>(null)
-  const [isLoading, setIsLoading] = useState(false)
-  const [activeQuery, setActiveQuery] = useState<string | null>(null)
-  const [analyzeError, setAnalyzeError] = useState<string | null>(null)
-  const [recentQueries, setRecentQueries] = useState<Array<{ id: string; text: string; time: string; cached?: boolean }>>([])
-  const recentQueryCounter = useRef(0)
-  const resultCache = useRef<Map<string, QueryResult>>(new Map())
-
-  const handleQuery = useCallback(async (query: string) => {
-    if (!connectedRepo) {
-      setShowRepoModal(true)
-      return
-    }
-
-    // Serve from cache instantly if available
-    const cached = resultCache.current.get(query)
-    if (cached) {
-      setSelectedNode(null)
-      setActiveQuery(query)
-      setResult(cached)
-      setAnalyzeError(null)
-      return
-    }
-
-    setIsLoading(true)
-    setSelectedNode(null)
-    setActiveQuery(query)
-    setResult(null)
-    setAnalyzeError(null)
-
-    // Add to recents (deduplicate, keep max 10, newest first)
-    const newEntry = { id: String(++recentQueryCounter.current), text: query, time: "just now", cached: false }
-    setRecentQueries((prev) => {
-      const deduped = prev.filter((q) => q.text !== query)
-      return [newEntry, ...deduped].slice(0, 10)
-    })
-
-    try {
-      const res = await fetch("/api/analyze", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          owner: connectedRepo.owner,
-          name: connectedRepo.name,
-          branch: connectedRepo.branch,
-          query,
-        }),
-      })
-
-      const data = await res.json()
-
-      if (!res.ok) {
-        throw new Error(data.error || "Analysis failed")
-      }
-
-      // Store result in cache and mark recent entry as cached
-      resultCache.current.set(query, data)
-      setRecentQueries((prev) =>
-        prev.map((q) => (q.text === query ? { ...q, cached: true } : q))
-      )
-      setResult(data)
-    } catch (err) {
-      setAnalyzeError(err instanceof Error ? err.message : "Analysis failed")
-    } finally {
-      setIsLoading(false)
-    }
-  }, [connectedRepo])
-
-  const handleConnectRepo = useCallback((repo: ConnectedRepo) => {
-    setConnectedRepo(repo)
-    setShowRepoModal(false)
-    // Clear any previous results when switching repos
-    setResult(null)
-    setSelectedNode(null)
-    setActiveQuery(null)
-    setAnalyzeError(null)
-    setRecentQueries([])
-    resultCache.current.clear()
-  }, [])
-
-  return (
-    <div className="flex flex-col h-screen bg-background overflow-hidden">
-      <Navbar
-        connectedRepo={connectedRepo ? connectedRepo.fullName : null}
-        onConnectRepo={() => setShowRepoModal(true)}
-      />
-
-      <main className="flex flex-1 min-h-0 overflow-hidden">
-        <LeftSidebar
-          onQuery={handleQuery}
-          isLoading={isLoading}
-          activeQuery={activeQuery}
-          connectedRepo={connectedRepo}
-          recentQueries={recentQueries}
-        />
-
-        {!connectedRepo && !isLoading && !result ? (
-          <EmptyState onConnect={() => setShowRepoModal(true)} />
-        ) : (
-          <GraphCanvas
-            result={result}
-            selectedNode={selectedNode}
-            onSelectNode={(node) => setSelectedNode(node)}
-            isLoading={isLoading}
-            error={analyzeError}
-          />
-        )}
-
-        <RightPanel
-          result={result}
-          selectedNode={selectedNode}
-          onClearNode={() => setSelectedNode(null)}
-          connectedRepo={connectedRepo}
-        />
-      </main>
-
-      {showRepoModal && (
-        <ConnectRepoModal
-          onClose={() => setShowRepoModal(false)}
-          onConnect={handleConnectRepo}
-        />
-      )}
-    </div>
-  )
+function parseGitHubUrl(input: string): { owner: string; name: string } | null {
+  const clean = input.trim().replace(/\.git$/, "")
+  const urlMatch = clean.match(/(?:https?:\/\/)?github\.com\/([^/\s]+)\/([^/\s]+)/)
+  if (urlMatch) return { owner: urlMatch[1], name: urlMatch[2] }
+  const shortMatch = clean.match(/^([a-zA-Z0-9_.-]+)\/([a-zA-Z0-9_.-]+)$/)
+  if (shortMatch) return { owner: shortMatch[1], name: shortMatch[2] }
+  return null
 }
 
-function EmptyState({ onConnect }: { onConnect: () => void }) {
+const EXAMPLE_REPOS = [
+  "vercel/next.js",
+  "supabase/supabase",
+  "facebook/react",
+  "shadcn-ui/ui",
+]
+
+export default function LandingPage() {
+  const router = useRouter()
+  const inputRef = useRef<HTMLInputElement>(null)
+  const [url, setUrl] = useState("")
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  const handleSubmit = async (value?: string) => {
+    const input = value ?? url
+    const parsed = parseGitHubUrl(input)
+    if (!parsed) {
+      setError("Could not parse that URL. Try: github.com/owner/repo or owner/repo")
+      return
+    }
+
+    setLoading(true)
+    setError(null)
+
+    try {
+      const res = await fetch("/api/github/validate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(parsed),
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || "Repository not found or inaccessible")
+      router.push(`/app?repo=${encodeURIComponent(`${parsed.owner}/${parsed.name}`)}`)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not reach repository")
+      setLoading(false)
+    }
+  }
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Enter") handleSubmit()
+  }
+
+  const handleExample = (repo: string) => {
+    setUrl(repo)
+    setError(null)
+    handleSubmit(repo)
+  }
+
   return (
-    <div className="flex-1 flex flex-col items-center justify-center gap-6 bg-background px-8">
-      {/* Decorative graph illustration */}
-      <div className="relative">
-        <svg viewBox="0 0 320 200" className="w-72 h-44 opacity-20" fill="none">
-          <line x1="80" y1="60" x2="160" y2="100" stroke="#3b82f6" strokeWidth="1.5" strokeDasharray="5 3"/>
-          <line x1="160" y1="100" x2="240" y2="60" stroke="#3b82f6" strokeWidth="1.5" strokeDasharray="5 3"/>
-          <line x1="160" y1="100" x2="160" y2="160" stroke="#3b82f6" strokeWidth="1.5" strokeDasharray="5 3"/>
-          <line x1="80" y1="60" x2="160" y2="160" stroke="#6b7280" strokeWidth="1" strokeDasharray="4 4"/>
-          <rect x="44" y="40" width="72" height="38" rx="6" fill="#1e293b" stroke="#3b82f6" strokeWidth="1.5"/>
-          <text x="80" y="62" textAnchor="middle" fontSize="9" fill="#93c5fd" fontFamily="monospace">Login.tsx</text>
-          <rect x="124" y="82" width="72" height="38" rx="6" fill="#1e293b" stroke="#3b82f6" strokeWidth="1.5"/>
-          <text x="160" y="104" textAnchor="middle" fontSize="9" fill="#93c5fd" fontFamily="monospace">authService.ts</text>
-          <rect x="204" y="40" width="72" height="38" rx="6" fill="#1e293b" stroke="#3b82f6" strokeWidth="1.5"/>
-          <text x="240" y="62" textAnchor="middle" fontSize="9" fill="#93c5fd" fontFamily="monospace">useLogin.ts</text>
-          <rect x="124" y="142" width="72" height="38" rx="6" fill="#1a2a1a" stroke="#22c55e" strokeWidth="1.5"/>
-          <text x="160" y="164" textAnchor="middle" fontSize="9" fill="#86efac" fontFamily="monospace">User.model.ts</text>
-        </svg>
-        <div className="absolute inset-0 bg-primary/5 blur-3xl rounded-full scale-75" />
-      </div>
+    <main className="min-h-screen bg-background flex flex-col">
 
-      <div className="text-center max-w-xs">
-        <h2 className="text-lg font-semibold text-foreground text-balance">
-          Understand any codebase feature
-        </h2>
-        <p className="text-sm text-muted-foreground mt-2 leading-relaxed text-balance">
-          Connect a GitHub repository and ask how any feature works. WatchCode maps the full flow across real files.
-        </p>
-      </div>
-
-      <div className="flex flex-col items-center gap-3">
-        <button
-          onClick={onConnect}
-          className="flex items-center gap-2 px-5 py-2.5 rounded-lg bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 transition-colors duration-150 shadow-lg shadow-primary/20"
+      {/* Top bar */}
+      <header className="flex items-center justify-between px-6 py-4 border-b border-border/50">
+        <div className="flex items-center gap-2">
+          <div className="w-6 h-6 rounded bg-primary/20 border border-primary/30 flex items-center justify-center">
+            <svg viewBox="0 0 16 16" className="w-3.5 h-3.5 text-primary" fill="currentColor">
+              <circle cx="4" cy="4" r="2" />
+              <circle cx="12" cy="4" r="2" />
+              <circle cx="8" cy="12" r="2" />
+              <line x1="4" y1="6" x2="8" y2="10" stroke="currentColor" strokeWidth="1.5" />
+              <line x1="12" y1="6" x2="8" y2="10" stroke="currentColor" strokeWidth="1.5" />
+            </svg>
+          </div>
+          <span className="text-sm font-semibold text-foreground tracking-tight">WatchCode</span>
+        </div>
+        <a
+          href="https://github.com"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-border text-xs text-muted-foreground hover:text-foreground hover:border-border/80 transition-colors duration-150"
         >
-          <svg className="w-4 h-4" viewBox="0 0 24 24" fill="currentColor">
-            <path d="M12 0c-6.626 0-12 5.373-12 12 0 5.302 3.438 9.8 8.207 11.387.599.111.793-.261.793-.577v-2.234c-3.338.726-4.033-1.416-4.033-1.416-.546-1.387-1.333-1.756-1.333-1.756-1.089-.745.083-.729.083-.729 1.205.084 1.839 1.237 1.839 1.237 1.07 1.834 2.807 1.304 3.492.997.107-.775.418-1.305.762-1.604-2.665-.305-5.467-1.334-5.467-5.931 0-1.311.469-2.381 1.236-3.221-.124-.303-.535-1.524.117-3.176 0 0 1.008-.322 3.301 1.23.957-.266 1.983-.399 3.003-.404 1.02.005 2.047.138 3.006.404 2.291-1.552 3.297-1.23 3.297-1.23.653 1.653.242 2.874.118 3.176.77.84 1.235 1.911 1.235 3.221 0 4.609-2.807 5.624-5.479 5.921.43.372.823 1.102.823 2.222v3.293c0 .319.192.694.801.576 4.765-1.589 8.199-6.086 8.199-11.386 0-6.627-5.373-12-12-12z"/>
-          </svg>
-          Connect GitHub
-        </button>
-        <p className="text-xs text-muted-foreground/50">Connect a repo to start analyzing real code</p>
+          <Github className="w-3.5 h-3.5" />
+          GitHub
+        </a>
+      </header>
+
+      {/* Hero */}
+      <div className="flex-1 flex flex-col items-center justify-center px-6 pb-24">
+
+        {/* Badge */}
+        <div className="flex items-center gap-1.5 px-3 py-1 rounded-full border border-primary/20 bg-primary/5 mb-8">
+          <div className="w-1.5 h-1.5 rounded-full bg-primary animate-pulse" />
+          <span className="text-[11px] text-primary font-medium tracking-wide uppercase">AI-Powered Codebase Explorer</span>
+        </div>
+
+        {/* Headline */}
+        <h1 className="text-5xl sm:text-6xl font-bold text-foreground text-center text-balance leading-tight tracking-tight max-w-2xl mb-5">
+          Understand any<br />
+          <span className="text-primary">codebase feature</span><br />
+          instantly
+        </h1>
+
+        {/* Subheadline */}
+        <p className="text-base text-muted-foreground text-center text-balance max-w-md leading-relaxed mb-10">
+          Paste a GitHub repo URL. Ask how any feature works. WatchCode maps the full execution flow across real files with AI.
+        </p>
+
+        {/* Input */}
+        <div className="w-full max-w-xl">
+          <div
+            className={cn(
+              "flex items-center gap-3 px-4 py-3 rounded-xl border bg-card transition-all duration-150",
+              error
+                ? "border-destructive/50 ring-1 ring-destructive/20"
+                : "border-border focus-within:border-primary/50 focus-within:ring-1 focus-within:ring-primary/20"
+            )}
+          >
+            <Github className="w-4 h-4 text-muted-foreground shrink-0" />
+            <input
+              ref={inputRef}
+              type="text"
+              value={url}
+              onChange={(e) => { setUrl(e.target.value); setError(null) }}
+              onKeyDown={handleKeyDown}
+              placeholder="github.com/owner/repo"
+              className="flex-1 bg-transparent text-sm text-foreground placeholder:text-muted-foreground/50 outline-none font-mono"
+              disabled={loading}
+              autoFocus
+            />
+            <button
+              onClick={() => handleSubmit()}
+              disabled={loading || !url.trim()}
+              className={cn(
+                "flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-sm font-medium transition-all duration-150 shrink-0",
+                loading || !url.trim()
+                  ? "bg-muted text-muted-foreground cursor-not-allowed"
+                  : "bg-primary text-primary-foreground hover:bg-primary/90 shadow-sm shadow-primary/20"
+              )}
+            >
+              {loading ? (
+                <><Loader2 className="w-3.5 h-3.5 animate-spin" /> Connecting</>
+              ) : (
+                <><ArrowRight className="w-3.5 h-3.5" /> Explore</>
+              )}
+            </button>
+          </div>
+
+          {/* Error */}
+          {error && (
+            <div className="flex items-center gap-2 mt-2.5 px-1 text-xs text-destructive">
+              <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+              {error}
+            </div>
+          )}
+
+          {/* Example repos */}
+          <div className="flex items-center gap-2 mt-4 flex-wrap justify-center">
+            <span className="text-[11px] text-muted-foreground/50">Try:</span>
+            {EXAMPLE_REPOS.map((repo) => (
+              <button
+                key={repo}
+                onClick={() => handleExample(repo)}
+                disabled={loading}
+                className="text-[11px] font-mono text-muted-foreground hover:text-primary border border-border hover:border-primary/40 px-2.5 py-1 rounded-md transition-colors duration-150 disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                {repo}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Feature hints */}
+        <div className="flex items-center gap-8 mt-14 flex-wrap justify-center">
+          {[
+            { label: "Visual file graph", detail: "See how files connect" },
+            { label: "AI explanations", detail: "Step-by-step walkthroughs" },
+            { label: "Code review", detail: "Full feature analysis" },
+          ].map(({ label, detail }) => (
+            <div key={label} className="flex flex-col items-center gap-1 text-center">
+              <span className="text-xs font-medium text-foreground/80">{label}</span>
+              <span className="text-[11px] text-muted-foreground/50">{detail}</span>
+            </div>
+          ))}
+        </div>
       </div>
-    </div>
+    </main>
   )
 }
