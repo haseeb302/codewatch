@@ -1,10 +1,10 @@
 "use client"
 
 import { useState, useEffect, useRef } from "react"
-import { FileCode2, BookOpen, ChevronRight, Hash, Layers, X, ShieldCheck, AlertTriangle, AlertCircle, Lightbulb, CheckCircle2, Loader2, MapPin } from "lucide-react"
+import { FileCode2, BookOpen, ChevronRight, Hash, Layers, X, ShieldCheck, AlertTriangle, AlertCircle, Lightbulb, CheckCircle2, Loader2, MapPin, Sparkles } from "lucide-react"
 import { cn } from "@/lib/utils"
 import type { GraphNode, QueryResult, ConnectedRepo } from "@/lib/types"
-import type { ReviewResult } from "@/app/api/review/route"
+import type { ReviewResult, ReviewIssue } from "@/app/api/review/route"
 
 type Tab = "explanation" | "file" | "review"
 
@@ -18,6 +18,7 @@ interface RightPanelProps {
 export function RightPanel({ result, selectedNode, onClearNode, connectedRepo }: RightPanelProps) {
   const [activeTab, setActiveTab] = useState<Tab>("explanation")
   const reviewCache = useRef<Map<string, ReviewResult>>(new Map())
+  const featureReviewCache = useRef<Map<string, ReviewResult>>(new Map())
 
   // Auto-switch to file tab when a node is selected
   useEffect(() => {
@@ -61,7 +62,7 @@ export function RightPanel({ result, selectedNode, onClearNode, connectedRepo }:
         ) : activeTab === "file" ? (
           <FileDetailsTab node={selectedNode} result={result} onClearNode={onClearNode} />
         ) : (
-          <ReviewTab node={selectedNode} connectedRepo={connectedRepo} reviewCache={reviewCache} />
+          <ReviewTab node={selectedNode} result={result} connectedRepo={connectedRepo} reviewCache={reviewCache} featureReviewCache={featureReviewCache} />
         )}
       </div>
     </aside>
@@ -173,7 +174,7 @@ function StepCard({ step, isLast }: { step: { step: number; title: string; file:
   )
 }
 
-// ─── File Details Tab ─────────────────────────────────────────────────────────
+// ─── File Details Tab ────────────────────────��────────────────────────────────
 
 function FileDetailsTab({ node, result, onClearNode }: { node: GraphNode | null; result: QueryResult | null; onClearNode: () => void }) {
   if (!node) {
@@ -308,57 +309,74 @@ function ScoreRing({ score }: { score: number }) {
   )
 }
 
+type ReviewMode = "feature" | "file"
+
 function ReviewTab({
   node,
+  result,
   connectedRepo,
   reviewCache,
+  featureReviewCache,
 }: {
   node: GraphNode | null
+  result: QueryResult | null
   connectedRepo: ConnectedRepo | null
   reviewCache: React.RefObject<Map<string, ReviewResult>>
+  featureReviewCache: React.RefObject<Map<string, ReviewResult>>
 }) {
+  const [mode, setMode] = useState<ReviewMode>("feature")
   const [review, setReview] = useState<ReviewResult | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  // Restore from cache whenever the selected node changes
+  // Restore from appropriate cache when mode or node changes
   useEffect(() => {
-    if (!node) {
-      setReview(null)
-      setError(null)
-      return
-    }
-    const cached = reviewCache.current?.get(node.id)
-    if (cached) {
-      setReview(cached)
-      setError(null)
+    setError(null)
+    if (mode === "feature") {
+      const cacheKey = result?.query ?? "feature"
+      const cached = featureReviewCache.current?.get(cacheKey)
+      setReview(cached ?? null)
     } else {
-      setReview(null)
-      setError(null)
+      if (!node) { setReview(null); return }
+      const cached = reviewCache.current?.get(node.id)
+      setReview(cached ?? null)
     }
-  }, [node?.id])
+  }, [mode, node?.id, result?.query])
 
   const runReview = async () => {
-    if (!node) return
     setLoading(true)
     setError(null)
     setReview(null)
 
     try {
+      const repoContext = connectedRepo ? `${connectedRepo.fullName} — ${connectedRepo.description || ""}` : undefined
+
+      let body: Record<string, unknown>
+      if (mode === "feature" && result) {
+        body = {
+          files: result.nodes.map((n) => ({ label: n.label, role: n.role, snippet: n.snippet })),
+          repoContext,
+        }
+      } else if (mode === "file" && node) {
+        body = { filePath: node.label, snippet: node.snippet, fileRole: node.role, repoContext }
+      } else {
+        return
+      }
+
       const res = await fetch("/api/review", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          filePath: node.label,
-          snippet: node.snippet,
-          fileRole: node.role,
-          repoContext: connectedRepo ? `${connectedRepo.fullName} — ${connectedRepo.description || ""}` : undefined,
-        }),
+        body: JSON.stringify(body),
       })
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || "Review failed")
-      // Persist to cache
-      reviewCache.current?.set(node.id, data)
+
+      // Save to appropriate cache
+      if (mode === "feature") {
+        featureReviewCache.current?.set(result?.query ?? "feature", data)
+      } else if (node) {
+        reviewCache.current?.set(node.id, data)
+      }
       setReview(data)
     } catch (err) {
       setError(err instanceof Error ? err.message : "Review failed")
@@ -367,44 +385,69 @@ function ReviewTab({
     }
   }
 
-  if (!node) {
-    return (
-      <div className="flex flex-col items-center justify-center h-full gap-3 px-6 py-10">
-        <div className="w-12 h-12 rounded-xl bg-secondary/50 border border-border flex items-center justify-center">
-          <ShieldCheck className="w-5 h-5 text-muted-foreground/40" />
-        </div>
-        <div className="text-center">
-          <p className="text-sm font-medium text-muted-foreground">No file selected</p>
-          <p className="text-xs text-muted-foreground/60 mt-1 leading-relaxed text-balance">
-            Click a node in the graph, then run a code review to get AI feedback
-          </p>
-        </div>
-      </div>
-    )
-  }
+  const canRun = mode === "feature" ? !!result : !!node
 
   return (
     <div className="p-4 flex flex-col gap-4">
-      {/* File header */}
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2 min-w-0">
-          <FileCode2 className="w-4 h-4 text-primary shrink-0" />
-          <span className="text-xs font-mono text-foreground truncate">{node.label}</span>
-        </div>
+
+      {/* Mode toggle */}
+      <div className="flex gap-1 p-1 rounded-lg bg-secondary/50 border border-border">
         <button
-          onClick={runReview}
-          disabled={loading}
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-primary text-primary-foreground text-xs font-medium hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed transition-colors duration-150 shrink-0"
-        >
-          {loading ? (
-            <><Loader2 className="w-3 h-3 animate-spin" /> Reviewing...</>
-          ) : (
-            <><ShieldCheck className="w-3 h-3" /> {review ? "Re-review" : "Review"}</>
+          onClick={() => setMode("feature")}
+          className={cn(
+            "flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-md text-xs font-medium transition-all duration-150",
+            mode === "feature" ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
           )}
+        >
+          <Sparkles className="w-3 h-3" />
+          Full Feature
+        </button>
+        <button
+          onClick={() => setMode("file")}
+          className={cn(
+            "flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-md text-xs font-medium transition-all duration-150",
+            mode === "file" ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
+          )}
+        >
+          <FileCode2 className="w-3 h-3" />
+          Single File
         </button>
       </div>
 
+      {/* Context info */}
+      {mode === "feature" && result && (
+        <div className="flex items-center gap-2 px-3 py-2 rounded-md bg-primary/5 border border-primary/15">
+          <Sparkles className="w-3.5 h-3.5 text-primary shrink-0" />
+          <span className="text-xs text-muted-foreground">
+            Reviewing <span className="text-foreground font-medium">{result.nodes.length} files</span> across the feature
+          </span>
+        </div>
+      )}
+      {mode === "file" && node && (
+        <div className="flex items-center gap-2 px-3 py-2 rounded-md bg-secondary/50 border border-border min-w-0">
+          <FileCode2 className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+          <span className="text-xs font-mono text-foreground truncate">{node.label}</span>
+        </div>
+      )}
+      {mode === "file" && !node && (
+        <div className="flex items-center gap-2 px-3 py-2 rounded-md bg-muted/40 border border-border">
+          <AlertCircle className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+          <span className="text-xs text-muted-foreground">Select a node in the graph first</span>
+        </div>
+      )}
 
+      {/* Run button */}
+      <button
+        onClick={runReview}
+        disabled={loading || !canRun}
+        className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-md bg-primary text-primary-foreground text-xs font-medium hover:bg-primary/90 disabled:opacity-40 disabled:cursor-not-allowed transition-colors duration-150"
+      >
+        {loading ? (
+          <><Loader2 className="w-3 h-3 animate-spin" /> Reviewing...</>
+        ) : (
+          <><ShieldCheck className="w-3 h-3" /> {review ? "Re-review" : "Run Review"}</>
+        )}
+      </button>
 
       {error && (
         <div className="flex items-start gap-2 px-3 py-2.5 rounded-md bg-destructive/10 border border-destructive/20 text-xs text-red-400">
@@ -415,14 +458,14 @@ function ReviewTab({
 
       {loading && (
         <div className="flex flex-col items-center justify-center gap-3 py-10">
-          <div className="relative">
-            <div className="w-10 h-10 rounded-full border-2 border-primary/20 border-t-primary animate-spin" />
-          </div>
-          <p className="text-xs text-muted-foreground">Analyzing code quality...</p>
+          <div className="w-10 h-10 rounded-full border-2 border-primary/20 border-t-primary animate-spin" />
+          <p className="text-xs text-muted-foreground">
+            {mode === "feature" ? "Analyzing all feature files..." : "Analyzing code quality..."}
+          </p>
         </div>
       )}
 
-      {review && (
+      {review && !loading && (
         <>
           {/* Score + summary */}
           <div className="flex items-center gap-4 p-3 rounded-lg bg-secondary/50 border border-border">
@@ -449,42 +492,51 @@ function ReviewTab({
 
           {/* Issues */}
           {review.issues.length > 0 && (
-            <Section title="Issues found">
+            <Section title={`Issues found (${review.issues.length})`}>
               <div className="flex flex-col gap-2">
-                {review.issues.map((issue, i) => {
-                  const cfg = SEVERITY_CONFIG[issue.severity]
-                  const Icon = cfg.icon
-                  return (
-                    <div key={i} className={cn("rounded-lg border px-3 py-2.5", cfg.bg)}>
-                      <div className="flex items-center gap-1.5 mb-1">
-                        <Icon className={cn("w-3.5 h-3.5 shrink-0", cfg.color)} />
-                        <span className={cn("text-[10px] font-semibold uppercase tracking-wider", cfg.color)}>
-                          {cfg.label}
-                        </span>
-                      </div>
-                      <p className="text-xs font-medium text-foreground mb-1">{issue.title}</p>
-                      <p className="text-xs text-muted-foreground leading-relaxed">{issue.description}</p>
-                      {issue.line && (
-                        <div className="flex items-start gap-1.5 mt-2 pt-2 border-t border-white/5">
-                          <MapPin className="w-3 h-3 text-muted-foreground/60 shrink-0 mt-0.5" />
-                          <code className="text-[10px] font-mono text-muted-foreground/80 leading-relaxed break-all">{issue.line}</code>
-                        </div>
-                      )}
-                    </div>
-                  )
-                })}
+                {review.issues.map((issue, i) => (
+                  <IssueCard key={i} issue={issue} showFile={mode === "feature"} />
+                ))}
               </div>
             </Section>
           )}
         </>
       )}
 
-      {!review && !loading && !error && (
+      {!review && !loading && !error && canRun && (
         <div className="flex flex-col items-center justify-center gap-2 py-8 text-center">
           <ShieldCheck className="w-8 h-8 text-muted-foreground/30" />
           <p className="text-xs text-muted-foreground/60 leading-relaxed max-w-44 text-balance">
-            Click Review to get an AI code quality analysis with actionable feedback
+            {mode === "feature"
+              ? "Run a holistic AI review across all feature files at once"
+              : "Get an AI code quality analysis with actionable per-file feedback"}
           </p>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function IssueCard({ issue, showFile }: { issue: ReviewIssue; showFile: boolean }) {
+  const cfg = SEVERITY_CONFIG[issue.severity]
+  const Icon = cfg.icon
+  return (
+    <div className={cn("rounded-lg border px-3 py-2.5", cfg.bg)}>
+      <div className="flex items-center gap-1.5 mb-1">
+        <Icon className={cn("w-3.5 h-3.5 shrink-0", cfg.color)} />
+        <span className={cn("text-[10px] font-semibold uppercase tracking-wider", cfg.color)}>
+          {cfg.label}
+        </span>
+        {showFile && issue.file && (
+          <span className="ml-auto text-[10px] font-mono text-muted-foreground/70 truncate max-w-24">{issue.file}</span>
+        )}
+      </div>
+      <p className="text-xs font-medium text-foreground mb-1">{issue.title}</p>
+      <p className="text-xs text-muted-foreground leading-relaxed">{issue.description}</p>
+      {issue.line && (
+        <div className="flex items-start gap-1.5 mt-2 pt-2 border-t border-white/5">
+          <MapPin className="w-3 h-3 text-muted-foreground/60 shrink-0 mt-0.5" />
+          <code className="text-[10px] font-mono text-muted-foreground/80 leading-relaxed break-all">{issue.line}</code>
         </div>
       )}
     </div>
