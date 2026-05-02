@@ -284,14 +284,6 @@ export function GraphCanvas({ result, selectedNode, onSelectNode, isLoading, err
                   strokeWidth={isSelected ? 2 : isHovered ? 1.5 : node.highlighted ? 1.5 : 1}
                   style={{ transition: "stroke 0.15s, stroke-width 0.15s" }}
                 />
-                {/* Left accent bar */}
-                <rect
-                  x={0} y={0}
-                  width={3} height={NODE_H}
-                  rx={8}
-                  fill={node.highlighted ? colors.border : "#2d3748"}
-                  style={{ transition: "fill 0.2s" }}
-                />
                 {/* Type badge */}
                 <rect x={10} y={8} width={52} height={14} rx={3} fill={`${colors.border}20`} />
                 <text x={36} y={18.5} textAnchor="middle" fontSize="8.5" fill={colors.dot} fontFamily="monospace" fontWeight="500">

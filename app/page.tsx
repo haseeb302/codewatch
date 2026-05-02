@@ -124,6 +124,7 @@ export default function WatchCodeApp() {
           result={result}
           selectedNode={selectedNode}
           onClearNode={() => setSelectedNode(null)}
+          connectedRepo={connectedRepo}
         />
       </main>
 

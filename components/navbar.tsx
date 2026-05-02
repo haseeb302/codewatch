@@ -33,18 +33,6 @@ export function Navbar({ connectedRepo, onConnectRepo }: NavbarProps) {
         </div>
       </div>
 
-      {/* Center nav */}
-      <nav className="hidden md:flex items-center gap-1">
-        {["Explore", "History", "Docs"].map((item) => (
-          <button
-            key={item}
-            className="px-3 py-1.5 text-xs text-muted-foreground hover:text-foreground rounded-md hover:bg-secondary transition-colors duration-150"
-          >
-            {item}
-          </button>
-        ))}
-      </nav>
-
       {/* Right: GitHub connect */}
       <div className="flex items-center gap-2">
         {connectedRepo ? (

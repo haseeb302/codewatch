@@ -1,24 +1,32 @@
 "use client"
 
-import { useState } from "react"
-import { FileCode2, BookOpen, ChevronRight, Hash, Layers, X } from "lucide-react"
+import { useState, useEffect } from "react"
+import { FileCode2, BookOpen, ChevronRight, Hash, Layers, X, ShieldCheck, AlertTriangle, AlertCircle, Lightbulb, CheckCircle2, Loader2, MapPin } from "lucide-react"
 import { cn } from "@/lib/utils"
-import type { GraphNode, QueryResult } from "@/lib/types"
+import type { GraphNode, QueryResult, ConnectedRepo } from "@/lib/types"
+import type { ReviewResult } from "@/app/api/review/route"
 
-type Tab = "explanation" | "file"
+type Tab = "explanation" | "file" | "review"
 
 interface RightPanelProps {
   result: QueryResult | null
   selectedNode: GraphNode | null
   onClearNode: () => void
+  connectedRepo: ConnectedRepo | null
 }
 
-export function RightPanel({ result, selectedNode, onClearNode }: RightPanelProps) {
+export function RightPanel({ result, selectedNode, onClearNode, connectedRepo }: RightPanelProps) {
   const [activeTab, setActiveTab] = useState<Tab>("explanation")
+
+  // Auto-switch to file tab when a node is selected
+  useEffect(() => {
+    if (selectedNode) setActiveTab("file")
+  }, [selectedNode?.id])
 
   const tabs: { id: Tab; label: string; icon: React.ElementType }[] = [
     { id: "explanation", label: "Explanation", icon: BookOpen },
-    { id: "file", label: "File Details", icon: FileCode2 },
+    { id: "file", label: "File", icon: FileCode2 },
+    { id: "review", label: "Review", icon: ShieldCheck },
   ]
 
   return (
@@ -49,13 +57,17 @@ export function RightPanel({ result, selectedNode, onClearNode }: RightPanelProp
       <div className="flex-1 overflow-y-auto min-h-0">
         {activeTab === "explanation" ? (
           <ExplanationTab result={result} />
-        ) : (
+        ) : activeTab === "file" ? (
           <FileDetailsTab node={selectedNode} result={result} onClearNode={onClearNode} />
+        ) : (
+          <ReviewTab node={selectedNode} connectedRepo={connectedRepo} />
         )}
       </div>
     </aside>
   )
 }
+
+// ─── Explanation Tab ──────────────────────────────────────────────────────────
 
 function ExplanationTab({ result }: { result: QueryResult | null }) {
   if (!result) {
@@ -76,7 +88,6 @@ function ExplanationTab({ result }: { result: QueryResult | null }) {
 
   return (
     <div className="p-4 flex flex-col gap-4">
-      {/* Summary header */}
       <div className="rounded-lg bg-primary/5 border border-primary/15 px-4 py-3">
         <div className="flex items-center gap-1.5 mb-1.5">
           <div className="w-1.5 h-1.5 rounded-full bg-primary animate-pulse" />
@@ -88,7 +99,6 @@ function ExplanationTab({ result }: { result: QueryResult | null }) {
         </p>
       </div>
 
-      {/* Steps */}
       <div>
         <div className="flex items-center gap-1.5 mb-3">
           <Layers className="w-3.5 h-3.5 text-muted-foreground" />
@@ -101,7 +111,6 @@ function ExplanationTab({ result }: { result: QueryResult | null }) {
         </div>
       </div>
 
-      {/* Files overview */}
       <div>
         <div className="flex items-center gap-1.5 mb-3">
           <Hash className="w-3.5 h-3.5 text-muted-foreground" />
@@ -132,10 +141,8 @@ function ExplanationTab({ result }: { result: QueryResult | null }) {
 
 function StepCard({ step, isLast }: { step: { step: number; title: string; file: string; description: string }; isLast: boolean }) {
   const [open, setOpen] = useState(false)
-
   return (
     <div className="relative">
-      {/* Connector line */}
       {!isLast && (
         <div className="absolute left-[19px] top-8 w-px h-full bg-border z-0" />
       )}
@@ -164,6 +171,8 @@ function StepCard({ step, isLast }: { step: { step: number; title: string; file:
     </div>
   )
 }
+
+// ─── File Details Tab ─────────────────────────────────────────────────────────
 
 function FileDetailsTab({ node, result, onClearNode }: { node: GraphNode | null; result: QueryResult | null; onClearNode: () => void }) {
   if (!node) {
@@ -195,7 +204,6 @@ function FileDetailsTab({ node, result, onClearNode }: { node: GraphNode | null;
 
   return (
     <div className="p-4 flex flex-col gap-4">
-      {/* File header */}
       <div className="flex items-start justify-between gap-2">
         <div>
           <div className="flex items-center gap-2 mb-1">
@@ -215,17 +223,14 @@ function FileDetailsTab({ node, result, onClearNode }: { node: GraphNode | null;
         </button>
       </div>
 
-      {/* What it does */}
       <Section title="What it does">
         <p className="text-xs text-muted-foreground leading-relaxed">{node.description}</p>
       </Section>
 
-      {/* Why it matters */}
       <Section title="Why it matters">
         <p className="text-xs text-muted-foreground leading-relaxed">{node.role}</p>
       </Section>
 
-      {/* Highlighted indicator */}
       {node.highlighted && (
         <div className="flex items-center gap-2 px-3 py-2 rounded-md bg-primary/5 border border-primary/20">
           <div className="w-1.5 h-1.5 rounded-full bg-primary animate-pulse shrink-0" />
@@ -233,7 +238,6 @@ function FileDetailsTab({ node, result, onClearNode }: { node: GraphNode | null;
         </div>
       )}
 
-      {/* Code snippet */}
       <Section title="Key code snippet">
         <div className="rounded-lg bg-[#0d1117] border border-border overflow-hidden">
           <div className="flex items-center justify-between px-3 py-2 border-b border-border/60">
@@ -251,6 +255,226 @@ function FileDetailsTab({ node, result, onClearNode }: { node: GraphNode | null;
   )
 }
 
+// ─── Review Tab ───────────────────────────────────────────────────────────────
+
+const SEVERITY_CONFIG = {
+  critical: {
+    icon: AlertCircle,
+    color: "text-red-400",
+    bg: "bg-red-500/10 border-red-500/20",
+    label: "Critical",
+  },
+  warning: {
+    icon: AlertTriangle,
+    color: "text-yellow-400",
+    bg: "bg-yellow-500/10 border-yellow-500/20",
+    label: "Warning",
+  },
+  suggestion: {
+    icon: Lightbulb,
+    color: "text-blue-400",
+    bg: "bg-blue-500/10 border-blue-500/20",
+    label: "Suggestion",
+  },
+}
+
+function ScoreRing({ score }: { score: number }) {
+  const r = 24
+  const circumference = 2 * Math.PI * r
+  const offset = circumference - (score / 100) * circumference
+  const color = score >= 80 ? "#22c55e" : score >= 60 ? "#f97316" : "#ef4444"
+
+  return (
+    <div className="relative w-16 h-16 shrink-0">
+      <svg className="w-16 h-16 -rotate-90" viewBox="0 0 56 56">
+        <circle cx="28" cy="28" r={r} fill="none" stroke="currentColor" strokeWidth="4" className="text-muted/30" />
+        <circle
+          cx="28" cy="28" r={r}
+          fill="none"
+          stroke={color}
+          strokeWidth="4"
+          strokeDasharray={circumference}
+          strokeDashoffset={offset}
+          strokeLinecap="round"
+          style={{ transition: "stroke-dashoffset 0.8s ease" }}
+        />
+      </svg>
+      <div className="absolute inset-0 flex flex-col items-center justify-center">
+        <span className="text-sm font-bold text-foreground leading-none">{score}</span>
+        <span className="text-[8px] text-muted-foreground leading-none mt-0.5">/ 100</span>
+      </div>
+    </div>
+  )
+}
+
+function ReviewTab({ node, connectedRepo }: { node: GraphNode | null; connectedRepo: ConnectedRepo | null }) {
+  const [review, setReview] = useState<ReviewResult | null>(null)
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [reviewedNodeId, setReviewedNodeId] = useState<string | null>(null)
+
+  const runReview = async () => {
+    if (!node) return
+    setLoading(true)
+    setError(null)
+    setReview(null)
+
+    try {
+      const res = await fetch("/api/review", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          filePath: node.label,
+          snippet: node.snippet,
+          fileRole: node.role,
+          repoContext: connectedRepo ? `${connectedRepo.fullName} — ${connectedRepo.description || ""}` : undefined,
+        }),
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || "Review failed")
+      setReview(data)
+      setReviewedNodeId(node.id)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Review failed")
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  // Clear review when a different node is selected
+  const isStale = reviewedNodeId !== null && node?.id !== reviewedNodeId
+
+  if (!node) {
+    return (
+      <div className="flex flex-col items-center justify-center h-full gap-3 px-6 py-10">
+        <div className="w-12 h-12 rounded-xl bg-secondary/50 border border-border flex items-center justify-center">
+          <ShieldCheck className="w-5 h-5 text-muted-foreground/40" />
+        </div>
+        <div className="text-center">
+          <p className="text-sm font-medium text-muted-foreground">No file selected</p>
+          <p className="text-xs text-muted-foreground/60 mt-1 leading-relaxed text-balance">
+            Click a node in the graph, then run a code review to get AI feedback
+          </p>
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <div className="p-4 flex flex-col gap-4">
+      {/* File header */}
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          <FileCode2 className="w-4 h-4 text-primary shrink-0" />
+          <span className="text-xs font-mono text-foreground truncate">{node.label}</span>
+        </div>
+        <button
+          onClick={runReview}
+          disabled={loading}
+          className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-primary text-primary-foreground text-xs font-medium hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed transition-colors duration-150 shrink-0"
+        >
+          {loading ? (
+            <><Loader2 className="w-3 h-3 animate-spin" /> Reviewing...</>
+          ) : (
+            <><ShieldCheck className="w-3 h-3" /> {review && !isStale ? "Re-review" : "Review"}</>
+          )}
+        </button>
+      </div>
+
+      {isStale && !loading && (
+        <div className="flex items-center gap-2 px-3 py-2 rounded-md bg-muted/50 border border-border text-xs text-muted-foreground">
+          <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+          Review is for a different file. Click Review to analyze this one.
+        </div>
+      )}
+
+      {error && (
+        <div className="flex items-start gap-2 px-3 py-2.5 rounded-md bg-destructive/10 border border-destructive/20 text-xs text-red-400">
+          <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+          {error}
+        </div>
+      )}
+
+      {loading && (
+        <div className="flex flex-col items-center justify-center gap-3 py-10">
+          <div className="relative">
+            <div className="w-10 h-10 rounded-full border-2 border-primary/20 border-t-primary animate-spin" />
+          </div>
+          <p className="text-xs text-muted-foreground">Analyzing code quality...</p>
+        </div>
+      )}
+
+      {review && !isStale && (
+        <>
+          {/* Score + summary */}
+          <div className="flex items-center gap-4 p-3 rounded-lg bg-secondary/50 border border-border">
+            <ScoreRing score={review.score} />
+            <div className="flex-1 min-w-0">
+              <p className="text-[10px] text-muted-foreground uppercase tracking-wider font-medium mb-1">Quality Score</p>
+              <p className="text-xs text-foreground leading-relaxed">{review.summary}</p>
+            </div>
+          </div>
+
+          {/* Positives */}
+          {review.positives.length > 0 && (
+            <Section title="What's good">
+              <div className="flex flex-col gap-1.5">
+                {review.positives.map((p, i) => (
+                  <div key={i} className="flex items-start gap-2 text-xs text-muted-foreground">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-green-500 shrink-0 mt-0.5" />
+                    <span className="leading-relaxed">{p}</span>
+                  </div>
+                ))}
+              </div>
+            </Section>
+          )}
+
+          {/* Issues */}
+          {review.issues.length > 0 && (
+            <Section title="Issues found">
+              <div className="flex flex-col gap-2">
+                {review.issues.map((issue, i) => {
+                  const cfg = SEVERITY_CONFIG[issue.severity]
+                  const Icon = cfg.icon
+                  return (
+                    <div key={i} className={cn("rounded-lg border px-3 py-2.5", cfg.bg)}>
+                      <div className="flex items-center gap-1.5 mb-1">
+                        <Icon className={cn("w-3.5 h-3.5 shrink-0", cfg.color)} />
+                        <span className={cn("text-[10px] font-semibold uppercase tracking-wider", cfg.color)}>
+                          {cfg.label}
+                        </span>
+                      </div>
+                      <p className="text-xs font-medium text-foreground mb-1">{issue.title}</p>
+                      <p className="text-xs text-muted-foreground leading-relaxed">{issue.description}</p>
+                      {issue.line && (
+                        <div className="flex items-start gap-1.5 mt-2 pt-2 border-t border-white/5">
+                          <MapPin className="w-3 h-3 text-muted-foreground/60 shrink-0 mt-0.5" />
+                          <code className="text-[10px] font-mono text-muted-foreground/80 leading-relaxed break-all">{issue.line}</code>
+                        </div>
+                      )}
+                    </div>
+                  )
+                })}
+              </div>
+            </Section>
+          )}
+        </>
+      )}
+
+      {!review && !loading && !error && (
+        <div className="flex flex-col items-center justify-center gap-2 py-8 text-center">
+          <ShieldCheck className="w-8 h-8 text-muted-foreground/30" />
+          <p className="text-xs text-muted-foreground/60 leading-relaxed max-w-44 text-balance">
+            Click Review to get an AI code quality analysis with actionable feedback
+          </p>
+        </div>
+      )}
+    </div>
+  )
+}
+
+// ─── Shared helpers ───────────────────────────────────────────────────────────
+
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <div>
@@ -267,21 +491,17 @@ function CodeHighlight({ code }: { code: string }) {
   return (
     <>
       {lines.map((line, i) => {
-        let highlighted = line
-        // Very basic syntax highlighting via spans
         const parts: React.ReactNode[] = []
         let remaining = line
         let key = 0
 
         while (remaining.length > 0) {
-          // Strings
           const strMatch = remaining.match(/^(['"`])(.*?)\1/)
           if (strMatch) {
             parts.push(<span key={key++} style={{ color: "#a5f3fc" }}>{strMatch[0]}</span>)
             remaining = remaining.slice(strMatch[0].length)
             continue
           }
-          // Keywords
           let found = false
           for (const kw of keywords) {
             if (remaining.startsWith(kw + " ") || remaining.startsWith(kw + "(") || remaining.startsWith(kw + "\n") || remaining === kw) {
@@ -292,13 +512,11 @@ function CodeHighlight({ code }: { code: string }) {
             }
           }
           if (found) continue
-          // Comments
           if (remaining.startsWith("//")) {
             parts.push(<span key={key++} style={{ color: "#6b7280" }}>{remaining}</span>)
             remaining = ""
             continue
           }
-          // Default char
           parts.push(<span key={key++}>{remaining[0]}</span>)
           remaining = remaining.slice(1)
         }
