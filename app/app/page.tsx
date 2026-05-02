@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useCallback, useRef, useEffect } from "react"
+import { useState, useCallback, useRef, useEffect, Suspense } from "react"
 import { useSearchParams } from "next/navigation"
 import { Navbar } from "@/components/navbar"
 import { LeftSidebar } from "@/components/left-sidebar"
@@ -10,6 +10,14 @@ import { ConnectRepoModal } from "@/components/connect-repo-modal"
 import type { QueryResult, GraphNode, ConnectedRepo } from "@/lib/types"
 
 export default function WatchCodeApp() {
+  return (
+    <Suspense fallback={null}>
+      <WatchCodeAppInner />
+    </Suspense>
+  )
+}
+
+function WatchCodeAppInner() {
   const searchParams = useSearchParams()
   const [connectedRepo, setConnectedRepo] = useState<ConnectedRepo | null>(null)
   const [showRepoModal, setShowRepoModal] = useState(false)
