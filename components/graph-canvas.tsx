@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, useCallback } from "react"
 import { ZoomIn, ZoomOut, Maximize2, RefreshCw } from "lucide-react"
 import { cn } from "@/lib/utils"
-import type { GraphNode, GraphEdge, QueryResult } from "@/lib/mock-data"
+import type { GraphNode, GraphEdge, QueryResult } from "@/lib/types"
 
 const NODE_TYPE_COLORS: Record<string, { bg: string; border: string; dot: string }> = {
   component: { bg: "#1e293b", border: "#3b82f6", dot: "#3b82f6" },
@@ -28,9 +28,10 @@ interface GraphCanvasProps {
   selectedNode: GraphNode | null
   onSelectNode: (node: GraphNode | null) => void
   isLoading: boolean
+  error?: string | null
 }
 
-export function GraphCanvas({ result, selectedNode, onSelectNode, isLoading }: GraphCanvasProps) {
+export function GraphCanvas({ result, selectedNode, onSelectNode, isLoading, error }: GraphCanvasProps) {
   const svgRef = useRef<SVGSVGElement>(null)
   const [scale, setScale] = useState(1)
   const [offset, setOffset] = useState({ x: 0, y: 0 })
@@ -111,6 +112,22 @@ export function GraphCanvas({ result, selectedNode, onSelectNode, isLoading }: G
           {[1,2,3].map(i => (
             <div key={i} className="w-32 h-12 rounded-lg bg-muted animate-pulse" style={{ animationDelay: `${i * 100}ms` }} />
           ))}
+        </div>
+      </div>
+    )
+  }
+
+  if (error) {
+    return (
+      <div className="flex-1 flex flex-col items-center justify-center gap-3 bg-background select-none">
+        <div className="w-20 h-20 rounded-2xl bg-destructive/10 border border-destructive/20 flex items-center justify-center">
+          <svg viewBox="0 0 24 24" className="w-8 h-8 text-destructive/60" fill="none" stroke="currentColor" strokeWidth="1.5">
+            <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z" />
+          </svg>
+        </div>
+        <div className="text-center max-w-sm px-4">
+          <p className="text-sm font-medium text-foreground">Analysis failed</p>
+          <p className="text-xs text-muted-foreground mt-1 leading-relaxed">{error}</p>
         </div>
       </div>
     )

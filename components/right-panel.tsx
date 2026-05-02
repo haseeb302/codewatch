@@ -3,7 +3,7 @@
 import { useState } from "react"
 import { FileCode2, BookOpen, ChevronRight, Hash, Layers, X } from "lucide-react"
 import { cn } from "@/lib/utils"
-import type { GraphNode, QueryResult } from "@/lib/mock-data"
+import type { GraphNode, QueryResult } from "@/lib/types"
 
 type Tab = "explanation" | "file"
 

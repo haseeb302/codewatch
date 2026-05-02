@@ -6,42 +6,69 @@ import { LeftSidebar } from "@/components/left-sidebar"
 import { GraphCanvas } from "@/components/graph-canvas"
 import { RightPanel } from "@/components/right-panel"
 import { ConnectRepoModal } from "@/components/connect-repo-modal"
-import { getResultForQuery, type QueryResult, type GraphNode } from "@/lib/mock-data"
+import type { QueryResult, GraphNode, ConnectedRepo } from "@/lib/types"
 
 export default function WatchCodeApp() {
-  const [connectedRepo, setConnectedRepo] = useState<string | null>(null)
+  const [connectedRepo, setConnectedRepo] = useState<ConnectedRepo | null>(null)
   const [showRepoModal, setShowRepoModal] = useState(false)
   const [result, setResult] = useState<QueryResult | null>(null)
   const [selectedNode, setSelectedNode] = useState<GraphNode | null>(null)
   const [isLoading, setIsLoading] = useState(false)
   const [activeQuery, setActiveQuery] = useState<string | null>(null)
+  const [analyzeError, setAnalyzeError] = useState<string | null>(null)
 
-  const handleQuery = useCallback((query: string) => {
+  const handleQuery = useCallback(async (query: string) => {
     if (!connectedRepo) {
       setShowRepoModal(true)
       return
     }
+
     setIsLoading(true)
     setSelectedNode(null)
     setActiveQuery(query)
     setResult(null)
-    // Simulate AI processing delay
-    const delay = 1400 + Math.random() * 600
-    setTimeout(() => {
-      setResult(getResultForQuery(query))
+    setAnalyzeError(null)
+
+    try {
+      const res = await fetch("/api/analyze", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          owner: connectedRepo.owner,
+          name: connectedRepo.name,
+          branch: connectedRepo.branch,
+          query,
+        }),
+      })
+
+      const data = await res.json()
+
+      if (!res.ok) {
+        throw new Error(data.error || "Analysis failed")
+      }
+
+      setResult(data)
+    } catch (err) {
+      setAnalyzeError(err instanceof Error ? err.message : "Analysis failed")
+    } finally {
       setIsLoading(false)
-    }, delay)
+    }
   }, [connectedRepo])
 
-  const handleConnectRepo = useCallback((repo: string) => {
+  const handleConnectRepo = useCallback((repo: ConnectedRepo) => {
     setConnectedRepo(repo)
     setShowRepoModal(false)
+    // Clear any previous results when switching repos
+    setResult(null)
+    setSelectedNode(null)
+    setActiveQuery(null)
+    setAnalyzeError(null)
   }, [])
 
   return (
     <div className="flex flex-col h-screen bg-background overflow-hidden">
       <Navbar
-        connectedRepo={connectedRepo}
+        connectedRepo={connectedRepo ? connectedRepo.fullName : null}
         onConnectRepo={() => setShowRepoModal(true)}
       />
 
@@ -52,17 +79,15 @@ export default function WatchCodeApp() {
           activeQuery={activeQuery}
         />
 
-        {/* Center canvas */}
         {!connectedRepo && !isLoading && !result ? (
           <EmptyState onConnect={() => setShowRepoModal(true)} />
         ) : (
           <GraphCanvas
             result={result}
             selectedNode={selectedNode}
-            onSelectNode={(node) => {
-              setSelectedNode(node)
-            }}
+            onSelectNode={(node) => setSelectedNode(node)}
             isLoading={isLoading}
+            error={analyzeError}
           />
         )}
 
@@ -89,12 +114,10 @@ function EmptyState({ onConnect }: { onConnect: () => void }) {
       {/* Decorative graph illustration */}
       <div className="relative">
         <svg viewBox="0 0 320 200" className="w-72 h-44 opacity-20" fill="none">
-          {/* Edges */}
           <line x1="80" y1="60" x2="160" y2="100" stroke="#3b82f6" strokeWidth="1.5" strokeDasharray="5 3"/>
           <line x1="160" y1="100" x2="240" y2="60" stroke="#3b82f6" strokeWidth="1.5" strokeDasharray="5 3"/>
           <line x1="160" y1="100" x2="160" y2="160" stroke="#3b82f6" strokeWidth="1.5" strokeDasharray="5 3"/>
           <line x1="80" y1="60" x2="160" y2="160" stroke="#6b7280" strokeWidth="1" strokeDasharray="4 4"/>
-          {/* Nodes */}
           <rect x="44" y="40" width="72" height="38" rx="6" fill="#1e293b" stroke="#3b82f6" strokeWidth="1.5"/>
           <text x="80" y="62" textAnchor="middle" fontSize="9" fill="#93c5fd" fontFamily="monospace">Login.tsx</text>
           <rect x="124" y="82" width="72" height="38" rx="6" fill="#1e293b" stroke="#3b82f6" strokeWidth="1.5"/>
@@ -104,7 +127,6 @@ function EmptyState({ onConnect }: { onConnect: () => void }) {
           <rect x="124" y="142" width="72" height="38" rx="6" fill="#1a2a1a" stroke="#22c55e" strokeWidth="1.5"/>
           <text x="160" y="164" textAnchor="middle" fontSize="9" fill="#86efac" fontFamily="monospace">User.model.ts</text>
         </svg>
-        {/* Glow */}
         <div className="absolute inset-0 bg-primary/5 blur-3xl rounded-full scale-75" />
       </div>
 
@@ -113,7 +135,7 @@ function EmptyState({ onConnect }: { onConnect: () => void }) {
           Understand any codebase feature
         </h2>
         <p className="text-sm text-muted-foreground mt-2 leading-relaxed text-balance">
-          Connect a GitHub repository and ask how any feature works. WatchCode maps the full flow across files.
+          Connect a GitHub repository and ask how any feature works. WatchCode maps the full flow across real files.
         </p>
       </div>
 
@@ -127,7 +149,7 @@ function EmptyState({ onConnect }: { onConnect: () => void }) {
           </svg>
           Connect GitHub
         </button>
-        <p className="text-xs text-muted-foreground/50">or type a query in the sidebar to start with demo data</p>
+        <p className="text-xs text-muted-foreground/50">Connect a repo to start analyzing real code</p>
       </div>
     </div>
   )
