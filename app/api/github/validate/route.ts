@@ -18,7 +18,7 @@ export async function POST(req: Request) {
   try {
     mcpClient = await createMCPClient({
       transport: {
-        type: "sse",
+        type: "http",
         url: "https://api.githubcopilot.com/mcp/",
         headers: {
           Authorization: `Bearer ${token}`,
