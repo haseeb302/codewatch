@@ -1,6 +1,3 @@
-import { createMCPClient } from "@ai-sdk/mcp"
-import { generateText } from "ai"
-
 export async function GET(req: Request) {
   const { searchParams } = new URL(req.url)
   const q = searchParams.get("q")?.trim()
@@ -10,58 +7,35 @@ export async function GET(req: Request) {
   }
 
   const token = process.env.GITHUB_TOKEN
-  if (!token) {
-    return Response.json({ error: "GITHUB_TOKEN is not configured" }, { status: 500 })
+  const headers: Record<string, string> = {
+    Accept: "application/vnd.github+json",
+    "X-GitHub-Api-Version": "2022-11-28",
   }
-
-  let mcpClient: Awaited<ReturnType<typeof createMCPClient>> | null = null
+  if (token) headers["Authorization"] = `Bearer ${token}`
 
   try {
-    mcpClient = await createMCPClient({
-      transport: {
-        type: "http",
-        url: "https://api.githubcopilot.com/mcp/",
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
-      },
-    })
+    const res = await fetch(
+      `https://api.github.com/search/repositories?q=${encodeURIComponent(q)}&sort=stars&order=desc&per_page=8`,
+      { headers }
+    )
 
-    const tools = await mcpClient.tools()
-
-    const result = await generateText({
-      model: "openai/gpt-4o-mini",
-      tools,
-      messages: [
-        {
-          role: "user",
-          content: `Use the search_repositories tool to search for repositories matching "${q}". Limit to 8 results. Return a JSON array where each item has: fullName, description, stars (stargazers_count), language, defaultBranch (default_branch). Example: [{ "fullName": "owner/repo", "description": "...", "stars": 100, "language": "TypeScript", "defaultBranch": "main" }]`,
-        },
-      ],
-      maxSteps: 3,
-    })
-
-    const text = result.text
-    const jsonMatch = text.match(/\[[\s\S]*\]/)
-    if (!jsonMatch) {
-      return Response.json({ repos: [] })
+    if (!res.ok) {
+      return Response.json({ error: "GitHub search failed" }, { status: res.status })
     }
 
-    const repos = JSON.parse(jsonMatch[0])
+    const data = await res.json()
 
-    return Response.json({
-      repos: repos.slice(0, 8).map((r: Record<string, unknown>) => ({
-        fullName: r.fullName,
-        description: r.description || null,
-        stars: r.stars || 0,
-        language: r.language || null,
-        branch: r.defaultBranch || "main",
-      })),
-    })
+    const repos = (data.items ?? []).map((r: Record<string, unknown>) => ({
+      fullName: r.full_name,
+      description: (r.description as string) ?? null,
+      stars: (r.stargazers_count as number) ?? 0,
+      language: (r.language as string) ?? null,
+      branch: (r.default_branch as string) ?? "main",
+    }))
+
+    return Response.json({ repos })
   } catch (err) {
     console.error("[search] Error:", err)
     return Response.json({ error: "Search failed" }, { status: 500 })
-  } finally {
-    await mcpClient?.close()
   }
 }
