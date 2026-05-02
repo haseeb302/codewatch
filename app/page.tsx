@@ -196,7 +196,7 @@ export default function LandingPage() {
         </div>
 
         {/* Headline */}
-        <h1 className="text-5xl sm:text-6xl font-bold text-foreground text-center text-balance leading-tight tracking-tight max-w-2xl mb-5">
+        <h1 className="text-5xl sm:text-6xl font-extrabold text-foreground text-center text-balance leading-[1.04] tracking-[-0.03em] max-w-2xl mb-5" style={{ fontFamily: "var(--font-display, 'Syne', sans-serif)" }}>
           Understand any codebase<br />
           <span className="text-primary">like you wrote it.</span>
         </h1>
